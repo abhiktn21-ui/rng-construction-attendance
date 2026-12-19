@@ -1,0 +1,524 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Primitives & Role Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedPhoneUser() {
+      return isSignedIn() &&
+        request.auth.token.firebase.sign_in_provider == 'phone' &&
+        request.auth.token.phone_number is string &&
+        request.auth.token.phone_number.size() > 0 &&
+        request.auth.token.phone_number.size() <= 24;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        isVerifiedPhoneUser()
+      );
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'abhiktn21@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrapAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isApprovedSupervisor() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/employee_profiles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/employee_profiles/$(request.auth.uid)).data.role == 'supervisor' &&
+        get(/databases/$(database)/documents/employee_profiles/$(request.auth.uid)).data.approvalStatus == 'approved' &&
+        (!('accountStatus' in get(/databases/$(database)/documents/employee_profiles/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/employee_profiles/$(request.auth.uid)).data.accountStatus == 'active');
+    }
+
+    function isApprovedWorker() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/employee_profiles/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/employee_profiles/$(request.auth.uid)).data.approvalStatus == 'approved' &&
+        (!('accountStatus' in get(/databases/$(database)/documents/employee_profiles/$(request.auth.uid)).data) ||
+          get(/databases/$(database)/documents/employee_profiles/$(request.auth.uid)).data.accountStatus == 'active');
+    }
+
+    function isOwner(uid) {
+      return isVerifiedUser() && request.auth.uid == uid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 140 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUid(uid) {
+      return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidPhoneKey(phoneKey) {
+      return phoneKey is string && phoneKey.size() >= 8 && phoneKey.size() <= 20 && phoneKey.matches('^[0-9]+$');
+    }
+
+    function isValidEmployeeId(empId) {
+      return empId is string && empId.size() >= 3 && empId.size() <= 20 && empId.matches('^(RNG[0-9]{3,6}|RNG-[A-Z0-9\\-]+)$');
+    }
+
+    function isValidSelfieDataUrl(val) {
+      return val is string && val.size() >= 24 && val.size() <= 120000 && val.matches('^data:image/(jpeg|jpg|png);base64,[A-Za-z0-9+/=]+$');
+    }
+
+    function getSiteRadiusMeters(siteId) {
+      return exists(/databases/$(database)/documents/site_settings/$(siteId)) &&
+        ('radiusMeters' in get(/databases/$(database)/documents/site_settings/$(siteId)).data)
+          ? get(/databases/$(database)/documents/site_settings/$(siteId)).data.radiusMeters
+          : 500.0;
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -------------------------------------------------------------------------
+    function isValidAdminUser(data, docUid) {
+      return data.keys().hasAll(['uid', 'addedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'addedBy', 'createdAt']) &&
+        isValidUid(data.uid) &&
+        data.uid == docUid &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidEmployeeProfile(data, docUid) {
+      return data.keys().hasAll(['uid', 'employeeId', 'fullName', 'trade', 'role', 'approvalStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'employeeId', 'fullName', 'trade', 'assignedSite', 'role', 'requestedRole', 'approvalStatus', 'accountStatus', 'inviteKey', 'approvedBy', 'deviceInfo', 'requestLat', 'requestLng', 'requestAccuracy', 'createdAt', 'updatedAt']) &&
+        isValidUid(data.uid) &&
+        data.uid == docUid &&
+        isValidEmployeeId(data.employeeId) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+        data.trade is string && data.trade.size() >= 2 && data.trade.size() <= 50 &&
+        (!('assignedSite' in data) || (data.assignedSite is string && data.assignedSite.size() >= 2 && data.assignedSite.size() <= 80)) &&
+        data.role in ['admin', 'supervisor', 'worker'] &&
+        (!('requestedRole' in data) || data.requestedRole in ['supervisor', 'worker']) &&
+        data.approvalStatus in ['pending', 'approved', 'rejected'] &&
+        (!('accountStatus' in data) || data.accountStatus in ['pending', 'active', 'inactive']) &&
+        (!('inviteKey' in data) || isValidPhoneKey(data.inviteKey)) &&
+        (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128)) &&
+        (!('deviceInfo' in data) || (data.deviceInfo is string && data.deviceInfo.size() <= 160)) &&
+        (!('requestLat' in data) || (data.requestLat is number && data.requestLat >= -90 && data.requestLat <= 90)) &&
+        (!('requestLng' in data) || (data.requestLng is number && data.requestLng >= -180 && data.requestLng <= 180)) &&
+        (!('requestAccuracy' in data) || (data.requestAccuracy is number && data.requestAccuracy >= 0 && data.requestAccuracy <= 50000)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmployeePrivate(data, docUid) {
+      return data.keys().hasAll(['uid', 'employeeId', 'fullName', 'role', 'approvalStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'employeeId', 'fullName', 'phoneNumber', 'email', 'role', 'approvalStatus', 'accountStatus', 'inviteKey', 'createdAt', 'updatedAt']) &&
+        isValidUid(data.uid) &&
+        data.uid == docUid &&
+        isValidEmployeeId(data.employeeId) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+        (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 24)) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+        data.role in ['admin', 'supervisor', 'worker'] &&
+        data.approvalStatus in ['pending', 'approved', 'rejected'] &&
+        (!('accountStatus' in data) || data.accountStatus in ['pending', 'active', 'inactive']) &&
+        (!('inviteKey' in data) || isValidPhoneKey(data.inviteKey)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmployeeInvite(data, phoneKey) {
+      return data.keys().hasAll(['phoneKey', 'employeeDocId', 'employeeId', 'fullName', 'trade', 'phoneNumber', 'role', 'approvalStatus', 'accountStatus', 'createdBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['phoneKey', 'employeeDocId', 'employeeId', 'fullName', 'trade', 'assignedSite', 'phoneNumber', 'role', 'approvalStatus', 'accountStatus', 'createdBy', 'claimedByUid', 'createdAt', 'updatedAt']) &&
+        isValidPhoneKey(data.phoneKey) &&
+        data.phoneKey == phoneKey &&
+        isValidUid(data.employeeDocId) &&
+        isValidEmployeeId(data.employeeId) &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80 &&
+        data.trade is string && data.trade.size() >= 2 && data.trade.size() <= 50 &&
+        (!('assignedSite' in data) || (data.assignedSite is string && data.assignedSite.size() >= 2 && data.assignedSite.size() <= 80)) &&
+        data.phoneNumber is string && data.phoneNumber.size() >= 6 && data.phoneNumber.size() <= 24 &&
+        data.role in ['admin', 'supervisor', 'worker'] &&
+        data.approvalStatus in ['pending', 'approved', 'rejected'] &&
+        data.accountStatus in ['pending', 'active', 'inactive'] &&
+        isValidUid(data.createdBy) &&
+        (!('claimedByUid' in data) || isValidUid(data.claimedByUid)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendanceRecord(data, recordId) {
+      return data.keys().hasAll(['recordId', 'uid', 'employeeId', 'employeeName', 'trade', 'date', 'month', 'status', 'siteId', 'markedByUid', 'markedByRole', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['recordId', 'uid', 'employeeId', 'employeeName', 'trade', 'date', 'month', 'status', 'siteId', 'appliedRadiusMeters', 'checkInTime', 'checkInLat', 'checkInLng', 'checkInAccuracy', 'checkInDistanceM', 'checkInSelfie', 'checkInAddress', 'checkInSignature', 'checkOutTime', 'checkOutLat', 'checkOutLng', 'checkOutAccuracy', 'checkOutDistanceM', 'checkOutSelfie', 'checkOutAddress', 'checkOutSignature', 'markedByUid', 'markedByRole', 'notes', 'createdAt', 'updatedAt']) &&
+        data.recordId is string && data.recordId == recordId && data.recordId.size() >= 10 && data.recordId.size() <= 140 && data.recordId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}_[a-zA-Z0-9_\\-]+$') &&
+        isValidUid(data.uid) &&
+        data.recordId == data.date + '_' + data.uid &&
+        isValidEmployeeId(data.employeeId) &&
+        data.employeeName is string && data.employeeName.size() >= 2 && data.employeeName.size() <= 80 &&
+        data.trade is string && data.trade.size() >= 2 && data.trade.size() <= 50 &&
+        data.date is string && data.date.size() == 10 && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.month is string && data.month.size() == 7 && data.month.matches('^[0-9]{4}-[0-9]{2}$') &&
+        data.status in ['present', 'half_day', 'absent', 'leave'] &&
+        data.siteId is string && data.siteId.size() >= 3 && data.siteId.size() <= 32 &&
+        (!('appliedRadiusMeters' in data) || (data.appliedRadiusMeters is number && data.appliedRadiusMeters >= 50 && data.appliedRadiusMeters <= 5000)) &&
+        (!('checkInTime' in data) || (data.checkInTime is string && data.checkInTime.size() <= 40)) &&
+        (!('checkInLat' in data) || (data.checkInLat is number && data.checkInLat >= -90 && data.checkInLat <= 90)) &&
+        (!('checkInLng' in data) || (data.checkInLng is number && data.checkInLng >= -180 && data.checkInLng <= 180)) &&
+        (!('checkInAccuracy' in data) || (data.checkInAccuracy is number && data.checkInAccuracy >= 0 && data.checkInAccuracy <= 50000)) &&
+        (!('checkInDistanceM' in data) || (data.checkInDistanceM is number && data.checkInDistanceM >= 0 && data.checkInDistanceM <= 20000000)) &&
+        (!('checkInSelfie' in data) || isValidSelfieDataUrl(data.checkInSelfie)) &&
+        (!('checkInAddress' in data) || (data.checkInAddress is string && data.checkInAddress.size() <= 200)) &&
+        (!('checkInSignature' in data) || (data.checkInSignature is string && data.checkInSignature.size() <= 128)) &&
+        (!('checkOutTime' in data) || (data.checkOutTime is string && data.checkOutTime.size() <= 40)) &&
+        (!('checkOutLat' in data) || (data.checkOutLat is number && data.checkOutLat >= -90 && data.checkOutLat <= 90)) &&
+        (!('checkOutLng' in data) || (data.checkOutLng is number && data.checkOutLng >= -180 && data.checkOutLng <= 180)) &&
+        (!('checkOutAccuracy' in data) || (data.checkOutAccuracy is number && data.checkOutAccuracy >= 0 && data.checkOutAccuracy <= 50000)) &&
+        (!('checkOutDistanceM' in data) || (data.checkOutDistanceM is number && data.checkOutDistanceM >= 0 && data.checkOutDistanceM <= 20000000)) &&
+        (!('checkOutSelfie' in data) || isValidSelfieDataUrl(data.checkOutSelfie)) &&
+        (!('checkOutAddress' in data) || (data.checkOutAddress is string && data.checkOutAddress.size() <= 200)) &&
+        (!('checkOutSignature' in data) || (data.checkOutSignature is string && data.checkOutSignature.size() <= 128)) &&
+        isValidUid(data.markedByUid) &&
+        data.markedByRole in ['worker', 'supervisor', 'admin'] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 240)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSiteSettings(data, siteId) {
+      return data.keys().hasAll(['siteId', 'companyName', 'siteName', 'latitude', 'longitude', 'radiusMeters', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['siteId', 'companyName', 'siteName', 'latitude', 'longitude', 'radiusMeters', 'updatedBy', 'updatedAt']) &&
+        data.siteId is string && data.siteId == siteId && data.siteId.size() >= 3 && data.siteId.size() <= 32 &&
+        data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 80 &&
+        data.siteName is string && data.siteName.size() >= 2 && data.siteName.size() <= 100 &&
+        data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
+        data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+        data.radiusMeters is number && data.radiusMeters >= 50 && data.radiusMeters <= 5000 &&
+        isValidUid(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isMatchingVerifiedInvite(inviteKey, data) {
+      return isVerifiedPhoneUser() &&
+        isValidPhoneKey(inviteKey) &&
+        ('+' + inviteKey) == request.auth.token.phone_number &&
+        exists(/databases/$(database)/documents/employee_invites/$(inviteKey)) &&
+        (!('claimedByUid' in get(/databases/$(database)/documents/employee_invites/$(inviteKey)).data) ||
+          get(/databases/$(database)/documents/employee_invites/$(inviteKey)).data.claimedByUid == request.auth.uid) &&
+        data.employeeId == get(/databases/$(database)/documents/employee_invites/$(inviteKey)).data.employeeId &&
+        data.role == get(/databases/$(database)/documents/employee_invites/$(inviteKey)).data.role &&
+        data.approvalStatus == get(/databases/$(database)/documents/employee_invites/$(inviteKey)).data.approvalStatus &&
+        (!('accountStatus' in data) ||
+          data.accountStatus == get(/databases/$(database)/documents/employee_invites/$(inviteKey)).data.accountStatus);
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /admins/{uid}
+    // -------------------------------------------------------------------------
+    match /admins/{uid} {
+      allow get: if isValidUid(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidUid(uid) &&
+        isVerifiedUser() &&
+        isValidAdminUser(incoming(), uid) &&
+        incoming().createdAt == request.time &&
+        (
+          (isBootstrapAdmin() && uid == request.auth.uid && incoming().addedBy == request.auth.uid) ||
+          (isAdmin() && incoming().addedBy == request.auth.uid)
+        );
+      allow update: if false;
+      allow delete: if isValidUid(uid) && isAdmin() && uid != request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /employee_profiles/{uid} (Team-visible directory, no PII)
+    // -------------------------------------------------------------------------
+    match /employee_profiles/{uid} {
+      allow get: if isValidUid(uid) && (isOwner(uid) || isAdmin() || isApprovedSupervisor());
+      allow list: if isAdmin() || isApprovedSupervisor();
+
+      allow create: if isValidUid(uid) &&
+        isVerifiedUser() &&
+        isValidEmployeeProfile(incoming(), uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            uid == request.auth.uid &&
+            incoming().role == 'worker' &&
+            incoming().approvalStatus == 'pending' &&
+            (!('accountStatus' in incoming()) || incoming().accountStatus == 'pending') &&
+            !('approvedBy' in incoming())
+          ) ||
+          (
+            uid == request.auth.uid &&
+            ('inviteKey' in incoming()) &&
+            isMatchingVerifiedInvite(incoming().inviteKey, incoming())
+          ) ||
+          (
+            isBootstrapAdmin() &&
+            uid == request.auth.uid &&
+            incoming().role == 'admin' &&
+            incoming().approvalStatus == 'approved' &&
+            (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
+          ) ||
+          (
+            isAdmin() &&
+            incoming().approvalStatus == 'pending' &&
+            (!('accountStatus' in incoming()) || incoming().accountStatus == 'pending') &&
+            !('approvedBy' in incoming())
+          )
+        );
+
+      allow update: if isValidUid(uid) &&
+        isVerifiedUser() &&
+        isValidEmployeeProfile(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(uid) &&
+            incoming().role == existing().role &&
+            incoming().approvalStatus == existing().approvalStatus &&
+            incoming().employeeId == existing().employeeId &&
+            (!('accountStatus' in existing()) ? !('accountStatus' in incoming()) : ('accountStatus' in incoming() && incoming().accountStatus == existing().accountStatus)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'trade', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidUid(uid) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /employees/{uid} (Strict Owner & Admin PII Isolation)
+    // -------------------------------------------------------------------------
+    match /employees/{uid} {
+      allow get: if isValidUid(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidUid(uid) &&
+        isVerifiedUser() &&
+        isValidEmployeePrivate(incoming(), uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            uid == request.auth.uid &&
+            incoming().role == 'worker' &&
+            incoming().approvalStatus == 'pending' &&
+            (!('accountStatus' in incoming()) || incoming().accountStatus == 'pending') &&
+            (!isVerifiedPhoneUser() || (('phoneNumber' in incoming()) && incoming().phoneNumber == request.auth.token.phone_number))
+          ) ||
+          (
+            uid == request.auth.uid &&
+            ('inviteKey' in incoming()) &&
+            ('phoneNumber' in incoming()) &&
+            incoming().phoneNumber == request.auth.token.phone_number &&
+            isMatchingVerifiedInvite(incoming().inviteKey, incoming())
+          ) ||
+          (
+            isBootstrapAdmin() &&
+            uid == request.auth.uid &&
+            incoming().role == 'admin' &&
+            incoming().approvalStatus == 'approved' &&
+            (!('accountStatus' in incoming()) || incoming().accountStatus == 'active')
+          ) ||
+          (
+            isAdmin() &&
+            incoming().approvalStatus == 'pending' &&
+            (!('accountStatus' in incoming()) || incoming().accountStatus == 'pending')
+          )
+        );
+
+      allow update: if isValidUid(uid) &&
+        isVerifiedUser() &&
+        isValidEmployeePrivate(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isOwner(uid) &&
+            incoming().role == existing().role &&
+            incoming().approvalStatus == existing().approvalStatus &&
+            incoming().employeeId == existing().employeeId &&
+            (!('accountStatus' in existing()) ? !('accountStatus' in incoming()) : ('accountStatus' in incoming() && incoming().accountStatus == existing().accountStatus)) &&
+            (!isVerifiedPhoneUser() || !('phoneNumber' in existing()) || (('phoneNumber' in incoming()) && incoming().phoneNumber == request.auth.token.phone_number)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phoneNumber', 'email', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidUid(uid) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /employee_invites/{phoneKey}
+    // -------------------------------------------------------------------------
+    match /employee_invites/{phoneKey} {
+      allow get: if isValidPhoneKey(phoneKey) && (
+        isAdmin() ||
+        (isVerifiedPhoneUser() && ('+' + phoneKey) == request.auth.token.phone_number)
+      );
+      allow list: if isAdmin();
+
+      allow create: if isValidPhoneKey(phoneKey) &&
+        isAdmin() &&
+        isValidEmployeeInvite(incoming(), phoneKey) &&
+        incoming().approvalStatus == 'pending' &&
+        incoming().accountStatus == 'pending' &&
+        incoming().createdBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidPhoneKey(phoneKey) &&
+        isVerifiedUser() &&
+        isValidEmployeeInvite(incoming(), phoneKey) &&
+        incoming().phoneKey == existing().phoneKey &&
+        incoming().createdBy == existing().createdBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isVerifiedPhoneUser() &&
+            ('+' + phoneKey) == request.auth.token.phone_number &&
+            !('claimedByUid' in existing()) &&
+            incoming().claimedByUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['claimedByUid', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidPhoneKey(phoneKey) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /attendance/{recordId}
+    // -------------------------------------------------------------------------
+    match /attendance/{recordId} {
+      allow get: if isValidId(recordId) && (
+        isAdmin() ||
+        isApprovedSupervisor() ||
+        (isApprovedWorker() && existing().uid == request.auth.uid)
+      );
+
+      allow list: if isAdmin() ||
+        isApprovedSupervisor() ||
+        (isApprovedWorker() && resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(recordId) &&
+        isVerifiedUser() &&
+        isValidAttendanceRecord(incoming(), recordId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/employee_profiles/$(incoming().uid)) &&
+        get(/databases/$(database)/documents/employee_profiles/$(incoming().uid)).data.approvalStatus == 'approved' &&
+        (!('accountStatus' in get(/databases/$(database)/documents/employee_profiles/$(incoming().uid)).data) ||
+          get(/databases/$(database)/documents/employee_profiles/$(incoming().uid)).data.accountStatus == 'active') &&
+        (
+          (
+            isApprovedWorker() &&
+            incoming().uid == request.auth.uid &&
+            incoming().markedByUid == request.auth.uid &&
+            incoming().status == 'present' &&
+            ('checkInTime' in incoming()) &&
+            ('checkInLat' in incoming()) &&
+            ('checkInLng' in incoming()) &&
+            ('checkInDistanceM' in incoming()) &&
+            ('checkInSignature' in incoming()) &&
+            ('checkInSelfie' in incoming()) &&
+            incoming().checkInDistanceM <= getSiteRadiusMeters(incoming().siteId) &&
+            incoming().checkInSignature.size() >= 16
+          ) ||
+          (
+            isApprovedWorker() &&
+            incoming().uid == request.auth.uid &&
+            incoming().markedByUid == request.auth.uid &&
+            incoming().status == 'leave' &&
+            !('checkInTime' in incoming()) &&
+            !('checkOutTime' in incoming())
+          ) ||
+          (
+            (isAdmin() || isApprovedSupervisor()) &&
+            incoming().markedByUid == request.auth.uid &&
+            incoming().markedByRole in ['supervisor', 'admin']
+          )
+        );
+
+      allow update: if isValidId(recordId) &&
+        isVerifiedUser() &&
+        isValidAttendanceRecord(incoming(), recordId) &&
+        incoming().recordId == existing().recordId &&
+        incoming().uid == existing().uid &&
+        incoming().date == existing().date &&
+        incoming().month == existing().month &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isAdmin() ||
+          (
+            isApprovedSupervisor() &&
+            incoming().markedByUid == request.auth.uid &&
+            incoming().markedByRole == 'supervisor' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'markedByUid', 'markedByRole', 'updatedAt'])
+          ) ||
+          (
+            isApprovedWorker() &&
+            existing().uid == request.auth.uid &&
+            existing().status == 'present' &&
+            !('checkOutTime' in existing()) &&
+            ('checkOutTime' in incoming()) &&
+            ('checkOutLat' in incoming()) &&
+            ('checkOutLng' in incoming()) &&
+            ('checkOutDistanceM' in incoming()) &&
+            ('checkOutSignature' in incoming()) &&
+            ('checkOutSelfie' in incoming()) &&
+            incoming().checkOutSignature.size() >= 16 &&
+            incoming().status in ['present', 'half_day'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['checkOutTime', 'checkOutLat', 'checkOutLng', 'checkOutAccuracy', 'checkOutDistanceM', 'checkOutSelfie', 'checkOutAddress', 'checkOutSignature', 'status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isValidId(recordId) && isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /site_settings/{siteId}
+    // -------------------------------------------------------------------------
+    match /site_settings/{siteId} {
+      allow get: if isValidId(siteId) && isVerifiedUser();
+      allow list: if isVerifiedUser();
+      allow create, update: if isValidId(siteId) &&
+        isAdmin() &&
+        isValidSiteSettings(incoming(), siteId) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+	"appId": "com.rngconstruction.attendance",
+	"appName": "RNG CONSTRUCTION ATTENDANCE",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https"
+	}
+}

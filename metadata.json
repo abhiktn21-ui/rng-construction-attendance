@@ -1,0 +1,6 @@
+{
+  "name": "RNG CONSTRUCTION ATTENDANCE",
+  "description": "Mobile-first GPS geofenced attendance and workforce management PWA for RNG CONSTRUCTION.",
+  "requestFramePermissions": ["geolocation", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

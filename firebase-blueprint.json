@@ -1,0 +1,444 @@
+{
+  "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized system administrator record keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "addedBy", "createdAt"]
+    },
+    "EmployeeProfile": {
+      "title": "EmployeeProfile",
+      "description": "Team-visible employee directory entry without private contact PII.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "employeeId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^(RNG[0-9]{3,6}|RNG-[A-Z0-9\\-]+)$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "trade": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50
+        },
+        "assignedSite": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "supervisor", "worker"]
+        },
+        "requestedRole": {
+          "type": "string",
+          "enum": ["supervisor", "worker"]
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["pending", "active", "inactive"]
+        },
+        "inviteKey": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "approvedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "deviceInfo": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "requestLat": {
+          "type": "number"
+        },
+        "requestLng": {
+          "type": "number"
+        },
+        "requestAccuracy": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "employeeId", "fullName", "trade", "role", "approvalStatus", "createdAt", "updatedAt"]
+    },
+    "EmployeePrivate": {
+      "title": "EmployeePrivate",
+      "description": "Owner and Admin restricted employee PII record containing phone and email.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "employeeId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^(RNG[0-9]{3,6}|RNG-[A-Z0-9\\-]+)$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "supervisor", "worker"]
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["pending", "active", "inactive"]
+        },
+        "inviteKey": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "employeeId", "fullName", "role", "approvalStatus", "createdAt", "updatedAt"]
+    },
+    "EmployeeInvite": {
+      "title": "EmployeeInvite",
+      "description": "Admin pre-registered employee invite keyed by normalized phone digits.",
+      "type": "object",
+      "properties": {
+        "phoneKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20,
+          "pattern": "^[0-9]+$"
+        },
+        "employeeDocId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "employeeId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^(RNG[0-9]{3,6}|RNG-[A-Z0-9\\-]+)$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "trade": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50
+        },
+        "assignedSite": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "phoneNumber": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "supervisor", "worker"]
+        },
+        "approvalStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected"]
+        },
+        "accountStatus": {
+          "type": "string",
+          "enum": ["pending", "active", "inactive"]
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "claimedByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["phoneKey", "employeeDocId", "employeeId", "fullName", "trade", "phoneNumber", "role", "approvalStatus", "accountStatus", "createdBy", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily attendance entry for a single employee on a given IST date.",
+      "type": "object",
+      "properties": {
+        "recordId": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 140,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}_[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "employeeId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 20,
+          "pattern": "^(RNG[0-9]{3,6}|RNG-[A-Z0-9\\-]+)$"
+        },
+        "employeeName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "trade": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 50
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "month": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["present", "half_day", "absent", "leave"]
+        },
+        "siteId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32
+        },
+        "appliedRadiusMeters": {
+          "type": "number"
+        },
+        "checkInTime": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "checkInLat": {
+          "type": "number"
+        },
+        "checkInLng": {
+          "type": "number"
+        },
+        "checkInAccuracy": {
+          "type": "number"
+        },
+        "checkInDistanceM": {
+          "type": "number"
+        },
+        "checkInSelfie": {
+          "type": "string",
+          "maxLength": 120000
+        },
+        "checkInAddress": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "checkInSignature": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "checkOutTime": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "checkOutLat": {
+          "type": "number"
+        },
+        "checkOutLng": {
+          "type": "number"
+        },
+        "checkOutAccuracy": {
+          "type": "number"
+        },
+        "checkOutDistanceM": {
+          "type": "number"
+        },
+        "checkOutSelfie": {
+          "type": "string",
+          "maxLength": 120000
+        },
+        "checkOutAddress": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "checkOutSignature": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "markedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "markedByRole": {
+          "type": "string",
+          "enum": ["worker", "supervisor", "admin"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["recordId", "uid", "employeeId", "employeeName", "trade", "date", "month", "status", "siteId", "markedByUid", "markedByRole", "createdAt", "updatedAt"]
+    },
+    "SiteSettings": {
+      "title": "SiteSettings",
+      "description": "Construction site GPS geofence configuration.",
+      "type": "object",
+      "properties": {
+        "siteId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "companyName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "siteName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "latitude": {
+          "type": "number"
+        },
+        "longitude": {
+          "type": "number"
+        },
+        "radiusMeters": {
+          "type": "number"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["siteId", "companyName", "siteName", "latitude", "longitude", "radiusMeters", "updatedBy", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Trusted administrator roster keyed by Auth UID."
+    },
+    "/employee_profiles/{uid}": {
+      "schema": { "$ref": "#/entities/EmployeeProfile" },
+      "description": "Workforce directory profiles without PII, readable by owner, supervisors, and admins."
+    },
+    "/employees/{uid}": {
+      "schema": { "$ref": "#/entities/EmployeePrivate" },
+      "description": "Private employee registration and contact PII, readable only by owner and admins."
+    },
+    "/employee_invites/{phoneKey}": {
+      "schema": { "$ref": "#/entities/EmployeeInvite" },
+      "description": "Admin-managed employee pre-registrations keyed by phone digits for OTP onboarding."
+    },
+    "/attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance records keyed by YYYY-MM-DD_uid."
+    },
+    "/site_settings/{siteId}": {
+      "schema": { "$ref": "#/entities/SiteSettings" },
+      "description": "Single construction site geofence parameters."
+    }
+  }
+}
